@@ -20,6 +20,7 @@
   .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
   h2{margin:24px 0 10px}
   .guest h3{margin:0 0 8px;color:var(--accent)}
+  .pic{width:100%;max-width:260px;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block;margin:0 auto 10px;background:var(--line)}
   .clues{margin-top:10px;font-size:14px}
   .clues span{display:block;font-weight:600;margin-bottom:4px}
   .clues label{display:inline-block;font-weight:400;margin:0 12px 4px 0}
@@ -64,7 +65,7 @@
 <script>
 // ====== À MODIFIER ======
 const CONFIG = {
-  URL: "https://script.google.com/macros/s/AKfycbxro2x1ErqRMMqrhY94c-Fti5yuvGa-c2xD58kixLk4eaQaJnNIi24Q9rxUATgrjqSK/exec",
+  URL: "https://script.google.com/macros/s/AKfycbzSquuKdsj-1NMAxrQ32TekBYbmV3mVjE8dMnfg_18VPG2XVeYOvwkCDu_3OT9FyYT_/exec",
   NB_PHOTOS: 34,          // nombre de photos (numérotées de 1 à N)
   PHOTOS_DIR: "photos/",  // dossier des images : photos/1.jpg, photos/2.jpg...
   EXT: "jpg",
@@ -86,11 +87,11 @@ $("gallery").innerHTML = Array.from({length: CONFIG.NB_PHOTOS}, (_, i) =>
 function render() {
   const me = meSel.value;
   if (!me) { box.innerHTML = '<p class="sub">Choisis d’abord qui tu es ☝️</p>'; return; }
-  const opts = '<option value="">— N° de photo —</option>' +
-    Array.from({length: CONFIG.NB_PHOTOS}, (_, i) => `<option>${i+1}</option>`).join("");
-  box.innerHTML = GUESTS.filter(g => g !== me).map((g, k) => `
-    <div class="card guest" data-g="${g}">
-      <h3>${g}</h3>
+  const opts = '<option value="">— Qui est-ce ? —</option>' + GUESTS.map(g => `<option>${g}</option>`).join("");
+  box.innerHTML = Array.from({length: CONFIG.NB_PHOTOS}, (_, i) => `
+    <div class="card guest" data-n="${i+1}">
+      <h3>Photo n° ${i+1}</h3>
+      <img class="pic" loading="lazy" src="${CONFIG.PHOTOS_DIR}${i+1}.${CONFIG.EXT}" alt="Photo ${i+1}" onerror="this.style.display='none'">
       <select class="photo">${opts}</select>
       <div class="clues"><span>Je l’ai reconnu grâce à :</span>
         ${CLUES.map(c => `<label><input type="checkbox" value="${c}"> ${c}</label>`).join("")}
@@ -136,7 +137,7 @@ $("loadBtn").addEventListener("click", async () => {
     if (!res.exists) return msg("Aucune réponse enregistrée pour toi. Tu peux commencer !", "info");
     render();
     box.querySelectorAll(".guest").forEach(c => {
-      const a = res.answers[c.dataset.g]; if (!a) return;
+      const a = res.answers[c.dataset.n]; if (!a) return;
       c.querySelector(".photo").value = a.p || "";
       c.querySelectorAll("input[type=checkbox]").forEach(cb => cb.checked = (a.c || []).includes(cb.value));
     });
@@ -149,8 +150,8 @@ $("send").addEventListener("click", async () => {
   const idt = await identity(); if (!idt) return;
   const answers = {};
   box.querySelectorAll(".guest").forEach(c => {
-    answers[c.dataset.g] = {
-      p: c.querySelector(".photo").value ? Number(c.querySelector(".photo").value) : "",
+    answers[c.dataset.n] = {
+      p: c.querySelector(".photo").value,
       c: [...c.querySelectorAll("input:checked")].map(i => i.value)
     };
   });
