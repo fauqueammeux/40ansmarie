@@ -1,0 +1,99 @@
+/**
+ * Google Apps Script – à coller dans la Google Sheet (Extensions > Apps Script)
+ *
+ * Structure de l'onglet "Réponses" :
+ *  Ligne 1 : en-têtes
+ *  Ligne 2 : SOLUTION (à remplir à la main : n° de la photo de chaque invité)
+ *  Ligne 3+ : une ligne par participant
+ *  A = Horodatage | B = Participant | C = code (hash, masqué) | D = Score
+ *  E.. = n° de photo proposé pour chaque invité
+ *  puis = indices ("je l'ai reconnu grâce à") pour chaque invité
+ */
+const SHEET = "Réponses";
+const GUESTS = ["Delphine","Patrick","Marie","Jean","Camille","Lucile","Coline","Émilie","Jeremy","Antoine","Suzanne","Krystelle","Christophe","Romane","Marie-Anne","Philippe","Aurélie","Alex","Mila","Romy","Véro","Florian","Margot","Zo","Eliott","Sian","Pierre","Samuel","Lucia","Bénédicte","Benoit","Mathilde","Sophie","Matthieu"];
+const N = GUESTS.length;
+const FIRST = 5; // colonne E
+
+/** À exécuter UNE FOIS depuis l'éditeur pour créer l'onglet. */
+function setup() {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName(SHEET) || ss.insertSheet(SHEET);
+  const headers = ["Horodatage", "Participant", "Code (hash)", "Score /" + N]
+    .concat(GUESTS.map(g => "Photo " + g))
+    .concat(GUESTS.map(g => "Indices " + g));
+  sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold").setBackground("#fde9d9");
+  sh.getRange(2, 2).setValue("✅ SOLUTION");
+  sh.getRange(2, 1, 1, headers.length).setBackground("#e6f4ea").setFontWeight("bold");
+  sh.setFrozenRows(2);
+  sh.setFrozenColumns(2);
+  sh.hideColumns(3);
+
+  // Couleurs : vert = bonne réponse, rouge = mauvaise
+  const rng = sh.getRange(3, FIRST, 1000, N);
+  const c = rng.getA1Notation().split(":")[0].replace(/\d+/, "");
+  const first = sh.getRange(3, FIRST).getA1Notation();
+  const sol = c + "$2";
+  sh.setConditionalFormatRules([
+    SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied(`=AND(${sol}<>"",${first}<>"",${first}=${sol})`)
+      .setBackground("#b7e1c1").setRanges([rng]).build(),
+    SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied(`=AND(${sol}<>"",${first}<>"",${first}<>${sol})`)
+      .setBackground("#f4c7c3").setRanges([rng]).build()
+  ]);
+}
+
+function out(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const d = JSON.parse(e.postData.contents);
+    if (GUESTS.indexOf(d.name) < 0 || !d.hash) return out({ok: false, error: "Requête invalide."});
+
+    const sh = SpreadsheetApp.getActive().getSheetByName(SHEET);
+    const last = sh.getLastRow();
+    let row = 0, stored = "";
+    if (last >= 3) {
+      const v = sh.getRange(3, 2, last - 2, 2).getValues();
+      for (let i = 0; i < v.length; i++) {
+        if (v[i][0] === d.name) { row = i + 3; stored = v[i][1]; break; }
+      }
+    }
+    // Le prénom est déjà pris : l'identifiant doit correspondre
+    if (row && stored !== d.hash) return out({ok: false, error: "Identifiant incorrect pour ce prénom."});
+
+    if (d.action === "load") {
+      if (!row) return out({ok: true, exists: false});
+      const vals = sh.getRange(row, FIRST, 1, 2 * N).getValues()[0];
+      const answers = {};
+      GUESTS.forEach((g, i) => {
+        answers[g] = {p: vals[i], c: String(vals[N + i] || "").split(" | ").filter(Boolean)};
+      });
+      return out({ok: true, exists: true, answers: answers});
+    }
+
+    if (d.action === "save") {
+      if (!row) row = Math.max(last, 2) + 1;
+      const a = d.answers || {};
+      const photos = GUESTS.map(g => (a[g] && a[g].p) || "");
+      const clues = GUESTS.map(g => (a[g] && a[g].c ? a[g].c.join(" | ") : ""));
+      sh.getRange(row, 1, 1, 3).setValues([[new Date(), d.name, d.hash]]);
+      sh.getRange(row, FIRST, 1, 2 * N).setValues([photos.concat(clues)]);
+      const f = sh.getRange(row, FIRST).getA1Notation().replace(/\d+/, "");
+      const l = sh.getRange(row, FIRST + N - 1).getA1Notation().replace(/\d+/, "");
+      sh.getRange(row, 4).setFormula(
+        `=SUMPRODUCT((${f}${row}:${l}${row}=${f}$2:${l}$2)*(${f}$2:${l}$2<>""))`
+      );
+      return out({ok: true});
+    }
+    return out({ok: false, error: "Action inconnue."});
+  } catch (err) {
+    return out({ok: false, error: String(err)});
+  } finally {
+    lock.releaseLock();
+  }
+}
